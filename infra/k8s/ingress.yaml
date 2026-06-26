@@ -1,0 +1,50 @@
+# Routes:
+#   /api/*        → api:3000  (rewrite /api prefix off)
+#   /ws/*         → api:3000  (WebSocket — long-lived connections)
+#   /*            → frontend:80
+# Frontend should be built with VITE_API_URL=/api so requests stay same-origin.
+#
+# TLS via cert-manager: install cert-manager, create a ClusterIssuer, then
+# remove the placeholder comment and set cert-manager.io/cluster-issuer below.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: skylark
+  namespace: skylark
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    # WebSocket upgrade headers handled by nginx-ingress automatically for /ws/*
+    # cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - skylark.example.com
+      secretName: skylark-tls
+  rules:
+    - host: skylark.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 3000
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: api
+                port:
+                  number: 3000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80

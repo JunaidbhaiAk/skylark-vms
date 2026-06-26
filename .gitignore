@@ -1,0 +1,114 @@
+# ==========================
+# 1. Node.js (npm/yarn/pnpm)
+# ==========================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.npm
+.yarn
+.pnpm-store
+
+# ==========================
+# 2. Python (Virtualenvs, Cache)
+# ==========================
+# Virtual Environments
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# Python Cache
+__pycache__/
+*.pyc
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Packaging & Logs
+build/
+develop-eggs/
+dist/
+eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-log.txt
+pip-delete-this-directory.txt
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.log
+.hypothesis/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ==========================
+# 3. Kubernetes (k8s)
+# ==========================
+# Local development kubeconfigs and secrets
+.kube/
+kubeconfig
+secrets.yaml
+secret.yaml
+*secret*.yaml
+*secrets*.yaml
+/third_party/pkg
+/third_party/etcd*
+/third_party/protoc*
+
+# ==========================
+# 4. Docker
+# ==========================
+# Local Docker mounts and state files
+.dockerignore
+docker-compose.override.yml
+*.env.local
+.dockerized-kube-version-defs
+
+# ==========================
+# 5. Secrets & Configs
+# ==========================
+# Never commit your API keys or database credentials
+.env
+.env.*
+!.env.example
+
+# ==========================
+# 6. OS & IDE
+# ==========================
+# macOS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+
+# Windows
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+ehthumbs_private.dmg
+desktop.ini
+$RECYCLE.BIN/
+
+# IDEs (VS Code, JetBrains)
+.vscode/
+.idea/
+*.swp
+*.swo
+*.sublime-project
+*.sublime-workspace

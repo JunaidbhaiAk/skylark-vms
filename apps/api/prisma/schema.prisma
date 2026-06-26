@@ -1,0 +1,64 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid())
+  username      String         @unique
+  passwordHash  String         @map("password_hash")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  cameras       Camera[]
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  tokenHash String   @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("refresh_tokens")
+}
+
+model Camera {
+  id          String   @id @default(uuid())
+  userId      String   @map("user_id")
+  name        String
+  rtspUrl     String   @map("rtsp_url")
+  location    String?
+  enabled     Boolean  @default(true)
+  streamState String   @default("idle") @map("stream_state")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alerts      Alert[]
+
+  @@map("cameras")
+}
+
+model Alert {
+  id            String   @id @default(uuid())
+  cameraId      String   @map("camera_id")
+  eventId       String   @unique @map("event_id")
+  timestamp     DateTime
+  confidence    Float
+  personCount   Int      @map("person_count")
+  boundingBoxes Json     @map("bounding_boxes")
+  frameWidth    Int?     @map("frame_width")
+  frameHeight   Int?     @map("frame_height")
+  createdAt     DateTime @default(now()) @map("created_at")
+  camera        Camera   @relation(fields: [cameraId], references: [id], onDelete: Cascade)
+
+  @@index([cameraId])
+  @@index([timestamp(sort: Desc)])
+  @@map("alerts")
+}

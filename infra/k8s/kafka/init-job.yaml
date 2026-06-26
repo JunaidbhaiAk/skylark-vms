@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-init
+  namespace: skylark
+  labels:
+    app.kubernetes.io/name: kafka-init
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-init
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: kafka-init
+          image: confluentinc/cp-kafka:7.6.0
+          command: ["/bin/bash", "/init/create-topics.sh"]
+          env:
+            - name: KAFKA_BROKERS
+              value: "kafka:29092"
+          volumeMounts:
+            - name: init-script
+              mountPath: /init
+              readOnly: true
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: init-script
+          configMap:
+            name: kafka-init-script
+            defaultMode: 0755

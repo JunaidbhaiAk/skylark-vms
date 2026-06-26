@@ -1,0 +1,20 @@
+# Headless service for API → worker DNS resolution.
+# With hostNetwork: true, pod IPs == node IPs, so this works for
+# in-cluster API calls (API talks to worker over HTTP on port 3001).
+# WebRTC UDP is browser → node IP directly, NOT through this service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: skylark
+  labels:
+    app.kubernetes.io/name: worker
+spec:
+  type: ClusterIP
+  clusterIP: None    # headless — resolves to pod (node) IPs
+  selector:
+    app.kubernetes.io/name: worker
+  ports:
+    - name: http
+      port: 3001
+      targetPort: 3001

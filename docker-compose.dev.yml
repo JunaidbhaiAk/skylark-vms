@@ -1,0 +1,182 @@
+version: "3.9"
+
+# Dev compose — Kafka (KRaft) + Topic Init + Fake RTSP/RTP Stream
+# Run worker locally: KAFKA_BROKERS=localhost:9092 pnpm worker:dev
+
+services:
+  # ----------------------------------------------------
+  # KAFKA SERVICES
+  # ----------------------------------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: "Mk3OEVBNTcwNTJENDM2QkF"
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "kafka-topics",
+          "--bootstrap-server",
+          "localhost:9092",
+          "--list",
+        ]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/init/create-topics.sh"]
+    volumes:
+      - ./infra/kafka:/init
+
+  # ----------------------------------------------------
+  # DATABASE
+  # ----------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: skylark
+      POSTGRES_PASSWORD: skylark
+      POSTGRES_DB: skylark
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U skylark"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ----------------------------------------------------
+  # API SERVICE
+  # ----------------------------------------------------
+  api:
+    build: ./apps/api
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://skylark:skylark@postgres:5432/skylark
+      KAFKA_BROKERS: kafka:29092
+      WORKER_URL: http://worker:3001
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public
+      PORT: "3000"
+      NODE_ENV: development
+    ports:
+      - "3000:3000"
+    secrets:
+      - jwt_private
+      - jwt_public
+    restart: unless-stopped
+
+  # ----------------------------------------------------
+  # WORKER SERVICE
+  # ----------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKERS: kafka:29092
+      PORT: "3001"
+      ANNOUNCED_IP: "172.17.128.1" # set to host's LAN IP for remote browsers
+      RTC_MIN_PORT: "41000"
+      RTC_MAX_PORT: "41019"
+    ports:
+      - "3001:3001"
+      - "41000-41019:41000-41019/udp" # mediasoup WebRTC UDP range (20 ports = ~10 concurrent viewers)
+    cap_add:
+      - SYS_NICE # mediasoup scheduler priority
+    restart: unless-stopped
+
+  # ----------------------------------------------------
+  # FRONTEND SERVICE
+  # ----------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+    depends_on:
+      - api
+    environment:
+      VITE_API_URL: http://localhost:3000
+    ports:
+      - "5173:80"
+    restart: unless-stopped
+
+  # ----------------------------------------------------
+  # FAKE STREAM SERVICES
+  # ----------------------------------------------------
+  rtsp-server:
+    image: bluenviron/mediamtx:latest
+    ports:
+      - "8554:8554" # RTSP port (Access via rtsp://localhost:8554/mystream)
+      - "8000:8000" # WebRTC (Optional)
+    restart: unless-stopped
+
+  streamer:
+    image: jrottenberg/ffmpeg:4.1-alpine
+    volumes:
+      # Expects a video named 'sample.mp4' in your root project directory
+      - ./sample.mp4:/sample.mp4:ro
+    # Loops video indefinitely and pushes it to the rtsp-server container
+    command: -stream_loop -1 -re -i /sample.mp4 -c:v copy -f rtsp rtsp://rtsp-server:8554/mystream
+    depends_on:
+      - rtsp-server
+    restart: unless-stopped
+
+  # ----------------------------------------------------
+  # DETECTOR SERVICE
+  # ----------------------------------------------------
+  detector:
+    build: ./apps/detector
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKERS: kafka:29092
+    restart: unless-stopped
+    # Uncomment for GPU:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           capabilities: [gpu]
+
+volumes:
+  kafka_data:
+  pg_data:
+
+secrets:
+  jwt_private:
+    file: ./infra/secrets/jwt_private.pem
+  jwt_public:
+    file: ./infra/secrets/jwt_public.pem

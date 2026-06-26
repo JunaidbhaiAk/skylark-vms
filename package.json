@@ -1,0 +1,8 @@
+{
+  "name": "skylark-surveillance",
+  "private": true,
+  "version": "0.0.1",
+  "scripts": {
+    "worker:dev": "pnpm --filter worker dev"
+  }
+}
