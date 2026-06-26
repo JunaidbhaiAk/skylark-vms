@@ -1,0 +1,210 @@
+version: "3.9"
+
+# Production compose — single-host deployment (Linux x86_64 recommended).
+# Requires: .env.prod with HOST_PUBLIC_IP, POSTGRES_PASSWORD, PUBLIC_API_URL.
+# Usage: docker compose -f docker-compose.prod.yml --env-file .env.prod up -d
+#
+# Differences from docker-compose.dev.yml:
+#  - No fake RTSP/streamer services
+#  - Postgres / Kafka not exposed on host (internal network only)
+#  - ANNOUNCED_IP driven by ${HOST_PUBLIC_IP}
+#  - Frontend served by nginx, points VITE_API_URL at ${PUBLIC_API_URL}
+#  - Wider mediasoup UDP range (100 ports)
+#  - Resource limits and JSON log rotation
+#  - NODE_ENV=production everywhere
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  # ----------------------------------------------------
+  # KAFKA (KRaft, single broker — for HA use Strimzi/MSK)
+  # ----------------------------------------------------
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      CLUSTER_ID: "Mk3OEVBNTcwNTJENDM2QkF"
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 24
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:29092", "--list"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 2G }
+    logging: *default-logging
+
+  kafka-init:
+    image: confluentinc/cp-kafka:7.6.0
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/bash", "/init/create-topics.sh"]
+    volumes:
+      - ./infra/kafka:/init:ro
+    restart: "no"
+    logging: *default-logging
+
+  # ----------------------------------------------------
+  # POSTGRES (single instance — for HA use managed RDS/CloudSQL)
+  # ----------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-skylark}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD required}
+      POSTGRES_DB: ${POSTGRES_DB:-skylark}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-skylark}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 2G }
+    logging: *default-logging
+
+  # ----------------------------------------------------
+  # API
+  # ----------------------------------------------------
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    image: skylark/api:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://${POSTGRES_USER:-skylark}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-skylark}
+      KAFKA_BROKERS: kafka:29092
+      WORKER_URL: http://worker:3001
+      JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private
+      JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public
+      PORT: "3000"
+      CORS_ORIGIN: ${PUBLIC_API_URL:-*}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    secrets:
+      - jwt_private
+      - jwt_public
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 512M }
+    logging: *default-logging
+
+  # ----------------------------------------------------
+  # WORKER (mediasoup — single instance per host for UDP)
+  # ----------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    image: skylark/worker:latest
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      KAFKA_BROKERS: kafka:29092
+      PORT: "3001"
+      ANNOUNCED_IP: ${HOST_PUBLIC_IP:?HOST_PUBLIC_IP required (server's public IP)}
+      RTC_MIN_PORT: "41000"
+      RTC_MAX_PORT: "41099"
+    ports:
+      - "41000-41099:41000-41099/udp"
+    cap_add:
+      - SYS_NICE
+    deploy:
+      resources:
+        limits: { cpus: "2", memory: 1G }
+    logging: *default-logging
+
+  # ----------------------------------------------------
+  # DETECTOR (stateless Kafka consumer — scale via replicas)
+  # ----------------------------------------------------
+  detector:
+    build:
+      context: ./apps/detector
+      dockerfile: Dockerfile
+    image: skylark/detector:latest
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BROKERS: kafka:29092
+    deploy:
+      replicas: 1
+      resources:
+        limits: { cpus: "2", memory: 1G }
+    logging: *default-logging
+
+  # ----------------------------------------------------
+  # FRONTEND (nginx serving built SPA + reverse-proxying API)
+  # ----------------------------------------------------
+  frontend:
+    build:
+      context: .
+      dockerfile: apps/frontend/Dockerfile
+      args:
+        VITE_API_URL: ${PUBLIC_API_URL}
+    image: skylark/frontend:latest
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "80:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256M }
+    logging: *default-logging
+
+volumes:
+  kafka_data:
+  pg_data:
+
+secrets:
+  jwt_private:
+    file: ./infra/secrets/jwt_private.pem
+  jwt_public:
+    file: ./infra/secrets/jwt_public.pem
