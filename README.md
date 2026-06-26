@@ -91,7 +91,7 @@ Built as a take-home for **Skylark Labs (Software Engineer Assignment)**. Everyt
 │  Postgres       │                │  Kafka (KRaft, no ZK)     │
 │  users          │                │  cam.frames               │
 │  cameras        │                │  cam.detected             │
-│  alerts         │◄───────────────┤  cam.commands             │
+│  alerts         │◄───────────────┤                           │
 └─────────────────┘   API consumes └──────────────┬────────────┘
                                                   │
                                                   ▼

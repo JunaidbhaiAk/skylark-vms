@@ -31,5 +31,4 @@ data:
     }
     create cam.frames    10  60000
     create cam.detected  4
-    create cam.commands  4
     echo "[kafka-init] topics ready"

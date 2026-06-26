@@ -22,11 +22,5 @@ kafka-topics --create --if-not-exists \
   --partitions 4 \
   --replication-factor 1
 
-kafka-topics --create --if-not-exists \
-  --bootstrap-server $BROKER \
-  --topic cam.commands \
-  --partitions 4 \
-  --replication-factor 1
-
 echo "Topics created:"
 kafka-topics --bootstrap-server $BROKER --list
