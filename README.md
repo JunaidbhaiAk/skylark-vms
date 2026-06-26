@@ -71,6 +71,8 @@ Built as a take-home for **Skylark Labs (Software Engineer Assignment)**. Everyt
 
 ## Architecture
 
+![Skylark Architecture](docs/archi.png)
+
 ```
 ┌─────────────────────────────────────────────────────────────────┐
 │  Browser (React + TypeScript)                                   │
@@ -189,42 +191,39 @@ YOLOv8n hits the sweet spot: small enough to fit in a tiny Docker image, fast en
 
 ## Quick Start (Docker Compose)
 
-**Prerequisites:**
-- Docker Desktop (or Docker Engine + Compose v2)
-- ~3 GB free disk (Kafka + Postgres images are chunky)
-- A `sample.mp4` in the repo root (any short video clip with a person walking around works — the fake streamer loops it forever)
+**Prerequisites:** Docker Desktop (or Docker Engine + Compose v2), ~3 GB free disk.
 
-**Steps:**
+Everything else — JWT secrets, sample video, Kafka init scripts — is already committed to the repo. There is exactly **one thing you must set** before `docker compose up`: `ANNOUNCED_IP`.
 
 ```bash
 # 1. Clone
 git clone <repo> skylark && cd skylark
 
-# 2. Generate JWT keypair (one-time)
-mkdir -p infra/secrets
-openssl genrsa -out infra/secrets/jwt_private.pem 2048
-openssl rsa -in infra/secrets/jwt_private.pem -pubout -out infra/secrets/jwt_public.pem
+# 2. ⚠️ Set ANNOUNCED_IP — the only mandatory config step
+#    Find your LAN IP:  Mac/Linux: ip addr | ifconfig   Windows: ipconfig
+#    Edit docker-compose.dev.yml, worker → environment:
+#      ANNOUNCED_IP: "192.168.x.x"   ← your actual LAN IP
+#    See the full ANNOUNCED_IP section below if unsure which IP to use.
 
-# 3. Drop a sample video for the fake RTSP streamer
-# Any short MP4 with a person works (e.g. download a free clip from Pexels)
-# Save it as ./sample.mp4
-
-# 4. ⚠️ Set ANNOUNCED_IP — see the section below before you start
-#    Edit docker-compose.dev.yml line ~109:  ANNOUNCED_IP: "your.host.lan.ip"
-
-# 5. Up
+# 3. Up
 docker compose -f docker-compose.dev.yml up --build
 ```
 
+> **JWT secrets** (`infra/secrets/jwt_private.pem` + `jwt_public.pem`) are already in the repo.
+> These are dev-only keys — regenerate your own for any real deployment.
+
+> **Sample video** (`sample.mp4`) is already in the repo root and loops automatically.
+> Replace it with any MP4 containing a person walking if you want more realistic detections.
+
 What just started:
 - **postgres** on `:5432`
-- **kafka** (KRaft) on `:9092` + auto-creates topics on first boot
+- **kafka** (KRaft) on `:9092` + topics auto-created on first boot
 - **api** on `:3000`
 - **worker** on `:3001` (+ UDP 41000-41019 for WebRTC)
-- **detector** (no exposed port; pure Kafka consumer/producer)
+- **detector** (no port; pure Kafka consumer/producer)
 - **frontend** on `:5173`
-- **rtsp-server** (mediamtx) on `:8554` — the fake RTSP server
-- **streamer** — an ffmpeg container looping `sample.mp4` into the rtsp-server
+- **rtsp-server** (mediamtx) on `:8554` — fake RTSP server
+- **streamer** — ffmpeg container looping `sample.mp4` into the rtsp-server
 
 Open **http://localhost:5173**, sign up, and proceed below.
 
