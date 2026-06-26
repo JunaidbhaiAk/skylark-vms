@@ -1,6 +1,10 @@
-FROM node:20-alpine
+FROM node:20-slim
 
-RUN apk add --no-cache ffmpeg
+# ffmpeg: RTSP ingest. Debian glibc → mediasoup prebuilt worker binary runs as-is, no compile.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 RUN npm install -g pnpm
 
 WORKDIR /app

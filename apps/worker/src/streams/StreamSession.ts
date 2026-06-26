@@ -1,13 +1,16 @@
 import { EventEmitter } from "node:events";
 import { StreamState } from "@skylark/shared-types";
 import { RtspIngestor } from "./RtspIngestor.js";
+import { RtpIngestor } from "./RtpIngestor.js";
 import { FrameQueue } from "./FrameQueue.js";
 import { kafkaProducer } from "../kafka/producer.js";
+import { mediasoupService } from "../webrtc/MediasoupService.js";
 import { config } from "../config.js";
 
 export class StreamSession extends EventEmitter {
   readonly cameraId: string;
   private ingestor: RtspIngestor;
+  private rtpIngestor: RtpIngestor;
   private frameQueue: FrameQueue;
   private _state: StreamState = "idle";
   private frameCount = 0;
@@ -17,6 +20,7 @@ export class StreamSession extends EventEmitter {
     super();
     this.cameraId = cameraId;
     this.ingestor = new RtspIngestor();
+    this.rtpIngestor = new RtpIngestor();
     this.frameQueue = new FrameQueue();
   }
 
@@ -49,7 +53,17 @@ export class StreamSession extends EventEmitter {
       }
     });
 
+    // JPEG pipe → Kafka (for detector)
     this.ingestor.start(rtspUrl, config.ffmpegFps, config.ffmpegScale);
+
+    // H.264 RTP → mediasoup (for WebRTC viewers)
+    try {
+      const rtpPort = await mediasoupService.createCameraIngest(this.cameraId);
+      this.rtpIngestor.start(rtspUrl, rtpPort);
+    } catch (err) {
+      console.warn(`[${this.cameraId}] mediasoup ingest failed (WebRTC unavailable):`, err instanceof Error ? err.message : err);
+    }
+
     this.startTime = Date.now();
     this.frameCount = 0;
 
@@ -61,6 +75,8 @@ export class StreamSession extends EventEmitter {
   stop(): void {
     this.setState("stopping");
     this.ingestor.stop();
+    this.rtpIngestor.stop();
+    mediasoupService.closeCameraIngest(this.cameraId);
     this.frameQueue.clear();
     this.frameQueue.removeAllListeners();
     this.ingestor.removeAllListeners();

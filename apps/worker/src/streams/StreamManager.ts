@@ -18,7 +18,9 @@ class StreamManager {
     const session = this.sessions.get(cameraId);
     if (!session) return "idle";
     session.stop();
-    return session.state;
+    const state = session.state;
+    this.sessions.delete(cameraId);
+    return state;
   }
 
   getState(cameraId: string): StreamState {
