@@ -197,7 +197,7 @@ Everything else — JWT secrets, sample video, Kafka init scripts — is already
 
 ```bash
 # 1. Clone
-git clone <repo> skylark && cd skylark
+git clone <repo> skylark-vms && cd skylark-vms
 
 # 2. ⚠️ Set ANNOUNCED_IP — the only mandatory config step
 #    Find your LAN IP:  Mac/Linux: ip addr | ifconfig   Windows: ipconfig
