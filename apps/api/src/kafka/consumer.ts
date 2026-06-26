@@ -1,6 +1,7 @@
 import { Kafka, logLevel } from "kafkajs";
 import { TOPICS } from "./topics";
 import { alertService } from "../services/alertService";
+import { statsService } from "../services/statsService";
 import { broadcaster } from "../ws/broadcaster";
 import { prisma } from "../lib/prisma";
 
@@ -12,12 +13,35 @@ const kafka = new Kafka({
 
 const consumer = kafka.consumer({ groupId: "api-service" });
 
+function buildStatsPayload(cameraId: string) {
+  const { fps, detectionsPerMinute } = statsService.getStats(cameraId);
+  return {
+    type: "stats" as const,
+    payload: { cameraId, fps, detectionsPerMinute, updatedAt: new Date().toISOString() },
+  };
+}
+
 export async function startKafkaConsumer(): Promise<void> {
   await consumer.connect();
-  await consumer.subscribe({ topic: TOPICS.DETECTED, fromBeginning: false });
+  await consumer.subscribe({
+    topics: [TOPICS.DETECTED, TOPICS.FRAMES],
+    fromBeginning: false,
+  });
 
   await consumer.run({
-    eachMessage: async ({ message }) => {
+    eachMessage: async ({ topic, message }) => {
+      // ── cam.frames: count for FPS, broadcast stats on interval ──
+      if (topic === TOPICS.FRAMES) {
+        const cameraId = message.headers?.["cameraId"]?.toString();
+        if (!cameraId) return;
+        const shouldBroadcast = statsService.recordFrame(cameraId);
+        if (shouldBroadcast) {
+          broadcaster.broadcast(cameraId, buildStatsPayload(cameraId));
+        }
+        return;
+      }
+
+      // ── cam.detected: save alert + broadcast detection + stats ──
       if (!message.value) return;
 
       let event: any;
@@ -34,10 +58,13 @@ export async function startKafkaConsumer(): Promise<void> {
       try {
         await alertService.save(event);
       } catch (err: any) {
-        if (err?.code !== "P2002") throw err; // re-throw non-unique errors
+        if (err?.code !== "P2002") throw err;
       }
 
+      statsService.recordDetection(event.cameraId);
+
       broadcaster.broadcast(event.cameraId, { type: "detection", payload: event });
+      broadcaster.broadcast(event.cameraId, buildStatsPayload(event.cameraId));
 
       // Mark camera live on first detection
       await prisma.camera
@@ -46,7 +73,7 @@ export async function startKafkaConsumer(): Promise<void> {
     },
   });
 
-  console.log(`[kafka] consuming ${TOPICS.DETECTED}`);
+  console.log(`[kafka] consuming ${TOPICS.DETECTED} + ${TOPICS.FRAMES}`);
 }
 
 export async function stopKafkaConsumer(): Promise<void> {

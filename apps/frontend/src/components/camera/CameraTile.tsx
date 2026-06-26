@@ -148,11 +148,14 @@ export function CameraTile({ camera, onEdit, onDelete }: CameraTileProps) {
           <StreamStateBadge state={streamState} />
         </div>
 
-        {/* FPS badge — top left when live */}
+        {/* FPS + detections/min badges — top left when live */}
         {isLive && stats && (
-          <div className="absolute top-2 left-2">
+          <div className="absolute top-2 left-2 flex items-center gap-1">
             <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-mono text-live">
-              {stats.fps.toFixed(0)} fps
+              {stats.fps.toFixed(1)} fps
+            </span>
+            <span className="rounded bg-black/70 px-1.5 py-0.5 text-[10px] font-mono text-primary">
+              {stats.detectionsPerMinute}/min
             </span>
           </div>
         )}

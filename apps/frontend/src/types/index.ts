@@ -29,7 +29,7 @@ export interface CameraStats {
   cameraId: string;
   fps: number;
   detectionsPerMinute: number;
-  streamState: StreamState;
+  streamState?: StreamState;
   updatedAt: string;
 }
 
