@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: skylark
+  labels:
+    app.kubernetes.io/part-of: skylark
+    app.kubernetes.io/managed-by: kubectl

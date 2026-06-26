@@ -1,0 +1,128 @@
+# Drop-in replacement for statefulset.yaml when running on AWS / GCP / Azure
+# where the node's public IP is NAT'd above the OS interface.
+#
+# An init container fetches the actual public IP from cloud metadata, writes
+# it to /shared/ip, and the worker sources that into ANNOUNCED_IP at startup.
+#
+# Choose the metadata endpoint matching your cloud (uncomment one).
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: worker
+  namespace: skylark
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/component: media
+spec:
+  serviceName: worker
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+        app.kubernetes.io/component: media
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: worker
+              topologyKey: kubernetes.io/hostname
+
+      initContainers:
+        - name: fetch-public-ip
+          image: curlimages/curl:8.10.1
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              # --- AWS EC2 IMDSv2 ---
+              TOKEN=$(curl -fsSL -X PUT "http://169.254.169.254/latest/api/token" \
+                -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+              IP=$(curl -fsSL -H "X-aws-ec2-metadata-token: $TOKEN" \
+                http://169.254.169.254/latest/meta-data/public-ipv4)
+
+              # --- GCP (uncomment, comment-out AWS block above) ---
+              # IP=$(curl -fsSL -H "Metadata-Flavor: Google" \
+              #   "http://metadata.google.internal/computeMetadata/v1/instance/network-interfaces/0/access-configs/0/external-ip")
+
+              # --- Azure (uncomment, comment-out the others) ---
+              # IP=$(curl -fsSL -H "Metadata: true" \
+              #   "http://169.254.169.254/metadata/instance/network/interface/0/ipv4/ipAddress/0/publicIpAddress?api-version=2021-02-01&format=text")
+
+              if [ -z "$IP" ]; then
+                echo "[init] failed to resolve public IP" >&2
+                exit 1
+              fi
+              echo "[init] resolved public IP: $IP"
+              echo -n "$IP" > /shared/ip
+          volumeMounts:
+            - name: shared
+              mountPath: /shared
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits:   { cpu: 100m, memory: 32Mi }
+
+      containers:
+        - name: worker
+          image: IMAGE_PLACEHOLDER/skylark-worker:1.0.0
+          imagePullPolicy: IfNotPresent
+          command:
+            - sh
+            - -c
+            - |
+              export ANNOUNCED_IP="$(cat /shared/ip)"
+              echo "[worker] ANNOUNCED_IP=$ANNOUNCED_IP"
+              exec node dist/index.js
+          ports:
+            - name: http
+              containerPort: 3001
+              hostPort: 3001
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: KAFKA_BROKERS
+              valueFrom:
+                configMapKeyRef:
+                  name: skylark-config
+                  key: KAFKA_BROKERS
+            - name: PORT
+              value: "3001"
+            - name: RTC_MIN_PORT
+              value: "41000"
+            - name: RTC_MAX_PORT
+              value: "41099"
+          resources:
+            requests: { cpu: 500m, memory: 512Mi }
+            limits:   { cpu: 2000m, memory: 1Gi }
+          securityContext:
+            capabilities:
+              add: ["SYS_NICE"]
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet: { path: /health, port: 3001 }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: { path: /health, port: 3001 }
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          volumeMounts:
+            - name: shared
+              mountPath: /shared
+              readOnly: true
+
+      volumes:
+        - name: shared
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

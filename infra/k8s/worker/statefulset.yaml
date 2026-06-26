@@ -1,0 +1,104 @@
+# Worker uses hostNetwork because mediasoup needs to announce the node's
+# real public IP via WebRTC ICE — browsers connect directly to that IP+UDP.
+# One pod per node (anti-affinity). Scaling beyond 1 requires API to route
+# WebRTC sessions to the right worker (not implemented in v1).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: worker
+  namespace: skylark
+  labels:
+    app.kubernetes.io/name: worker
+    app.kubernetes.io/component: media
+spec:
+  serviceName: worker
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: worker
+        app.kubernetes.io/component: media
+    spec:
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: worker
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: worker
+          image: IMAGE_PLACEHOLDER/skylark-worker:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3001
+              hostPort: 3001
+              protocol: TCP
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: KAFKA_BROKERS
+              valueFrom:
+                configMapKeyRef:
+                  name: skylark-config
+                  key: KAFKA_BROKERS
+            - name: PORT
+              value: "3001"
+            - name: RTC_MIN_PORT
+              value: "41000"
+            - name: RTC_MAX_PORT
+              value: "41099"
+            # ANNOUNCED_IP — the IP browsers will use to reach this worker
+            # via WebRTC UDP. Must be PUBLICLY REACHABLE.
+            #
+            # Default: status.hostIP (the node's IP from kubelet's POV).
+            #
+            # When status.hostIP works:
+            #   - Bare metal / on-prem clusters
+            #   - DigitalOcean, Linode, Hetzner (public IP IS on the NIC)
+            #   - Single-NIC cloud setups
+            #
+            # When status.hostIP DOES NOT WORK (override required):
+            #   - AWS EC2 with Elastic IP   → set to the EIP
+            #   - GCP GCE with external IP  → set to the external IP
+            #   - Azure VM with public IP   → set to the public IP
+            #   Any cloud where public IP is NAT'd above the OS NIC.
+            #
+            # Override patterns (pick one):
+            #   1. Per-node label, read via init container into a file
+            #   2. Static ConfigMap value if single fixed worker node
+            #   3. Init container fetching cloud metadata (see migrate-job
+            #      pattern; AWS: 169.254.169.254/latest/meta-data/public-ipv4)
+            - name: ANNOUNCED_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: 2000m
+              memory: 1Gi
+          securityContext:
+            capabilities:
+              add: ["SYS_NICE"]
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3001
+            initialDelaySeconds: 10
+            periodSeconds: 5

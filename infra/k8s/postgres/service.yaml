@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: skylark
+  labels:
+    app.kubernetes.io/name: postgres
+spec:
+  type: ClusterIP
+  clusterIP: None    # headless — StatefulSet DNS: postgres-0.postgres
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
