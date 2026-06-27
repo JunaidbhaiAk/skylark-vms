@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -9,9 +10,10 @@ export function getApiBaseUrl(): string {
   return import.meta.env.VITE_API_URL ?? "http://localhost:3030";
 }
 
-export function getWsUrl(): string {
+export function getWsUrl(accessToken: string): string {
   const api = getApiBaseUrl();
-  return api.replace(/^http/, "ws");
+  const base = api.replace(/^http/, "ws");
+  return `${base}/ws?token=${encodeURIComponent(accessToken)}`;
 }
 
 export function formatRelativeTime(date: Date | string | number): string {
@@ -32,4 +34,18 @@ export function formatConfidence(value: number): string {
 
 export function truncateUrl(url: string, maxLength = 40): string {
   return url.length > maxLength ? `${url.slice(0, maxLength)}…` : url;
+}
+
+export function formatDateShort(date: Date | string | number): string {
+  return new Date(date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+export function formatDay(date: Date | string | number): string {
+  const d = new Date(date);
+  const today = new Date();
+  if (d.toDateString() === today.toDateString()) return "Today";
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
 }

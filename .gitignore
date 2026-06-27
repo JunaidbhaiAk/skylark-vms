@@ -36,6 +36,7 @@ eggs/
 lib/
 lib64/
 !apps/frontend/src/lib/
+!apps/api/src/lib/
 parts/
 sdist/
 var/

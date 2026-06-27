@@ -19,4 +19,4 @@ COPY . .
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/prisma ./prisma
 
-CMD ["bun", "run", "src/index.ts"]
+CMD ["sh", "-c", "bunx prisma migrate deploy && bun run src/index.ts"]

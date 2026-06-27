@@ -211,18 +211,23 @@ Everything else — JWT secrets, sample video, Kafka init scripts — is already
 # 1. Clone
 git clone <repo> skylark-vms && cd skylark-vms
 
-# 2. ⚠️ Set ANNOUNCED_IP — the only mandatory config step
+# 2. Generate JWT keypair (required — keys are not committed to the repo)
+mkdir -p infra/secrets
+openssl genrsa -out infra/secrets/jwt_private.pem 2048
+openssl rsa -in infra/secrets/jwt_private.pem -pubout -out infra/secrets/jwt_public.pem
+
+# 3. ⚠️ Set ANNOUNCED_IP — the only other mandatory config step
 #    Find your LAN IP:  Mac/Linux: ip addr | ifconfig   Windows: ipconfig
 #    Edit docker-compose.dev.yml, worker → environment:
 #      ANNOUNCED_IP: "192.168.x.x"   ← your actual LAN IP
 #    See the full ANNOUNCED_IP section below if unsure which IP to use.
 
-# 3. Up
+# 4. Up
 docker compose -f docker-compose.dev.yml up --build
 ```
 
-> **JWT secrets** (`infra/secrets/jwt_private.pem` + `jwt_public.pem`) are already in the repo.
-> These are dev-only keys — regenerate your own for any real deployment.
+> **JWT secrets** (`infra/secrets/jwt_private.pem` + `jwt_public.pem`) are gitignored and must be generated locally (step 2 above).
+> Never commit these files — regenerate fresh keys for every environment.
 
 > **Sample video** (`sample.mp4`) is already in the repo root and loops automatically.
 > Replace it with any MP4 containing a person walking if you want more realistic detections.

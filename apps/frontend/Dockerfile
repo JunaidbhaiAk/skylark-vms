@@ -5,7 +5,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/frontend/package.json ./apps/frontend/
 RUN pnpm install --frozen-lockfile
 COPY apps/frontend/ ./apps/frontend/
-ARG VITE_API_URL=http://localhost:3030
+ARG VITE_API_URL=http://localhost:3000
 ENV VITE_API_URL=$VITE_API_URL
 RUN pnpm --filter skylark-frontend run build
 
