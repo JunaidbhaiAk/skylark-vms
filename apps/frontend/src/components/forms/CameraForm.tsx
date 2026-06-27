@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Modal } from "@/components/ui/Modal";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
@@ -32,13 +32,19 @@ export function CameraForm({ open, onClose, editCamera }: CameraFormProps) {
   const [errors, setErrors] = useState<FormErrors>({});
   const [isLoading, setIsLoading] = useState(false);
 
-  // Reset form when modal opens with different camera
+  useEffect(() => {
+    if (open) {
+      setForm({
+        name: editCamera?.name ?? "",
+        rtspUrl: editCamera?.rtspUrl ?? "",
+        location: editCamera?.location ?? "",
+      });
+      setErrors({});
+    }
+  }, [open, editCamera]);
+
   const handleOpenChange = () => {
-    setForm({
-      name: editCamera?.name ?? "",
-      rtspUrl: editCamera?.rtspUrl ?? "",
-      location: editCamera?.location ?? "",
-    });
+    setForm({ name: "", rtspUrl: "", location: "" });
     setErrors({});
   };
 

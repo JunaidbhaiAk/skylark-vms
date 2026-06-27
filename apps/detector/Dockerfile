@@ -14,12 +14,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     libglib2.0-0 \
     libxcb1
 
-# CPU-only torch wheel (pinned <2.6 for ultralytics 8.2.0 pickle compat) + onnx exporter
+# CPU-only torch + onnx exporter.
+# --index-url (NOT --extra-index-url) forces pip to use CPU index ONLY,
+# stripping CUDA/triton/nccl wheels (~2 GB saved + avoids triton hash mismatches).
+# Install torch first from CPU index, then ultralytics+onnx from pypi.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install \
-    --extra-index-url https://download.pytorch.org/whl/cpu \
-    torch==2.5.1 torchvision==0.20.1 \
-    ultralytics==8.2.0 onnx
+    pip install --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.5.1 torchvision==0.20.1
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install ultralytics==8.2.0 onnx
 
 RUN python -c "from ultralytics import YOLO; YOLO('yolov8n.pt').export(format='onnx', imgsz=640)"
 

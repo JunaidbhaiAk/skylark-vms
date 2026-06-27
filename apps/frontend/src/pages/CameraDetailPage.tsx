@@ -27,7 +27,8 @@ import { useCameraAlerts } from "@/hooks/useAlerts";
 import { useCameraStore } from "@/store/cameraStore";
 import { useWsStore } from "@/store/wsStore";
 import {
-  formatDate,
+  formatDateShort,
+  formatDay,
   formatConfidence,
   formatRelativeTime,
 } from "@/lib/utils";
@@ -386,10 +387,10 @@ export default function CameraDetailPage() {
                           <td className="px-4 py-2.5">
                             <div className="flex flex-col gap-0.5">
                               <span className="font-mono text-text-primary">
-                                {formatDate(alert.timestamp).split(" ")[1]}
+                                {formatDateShort(alert.timestamp)}
                               </span>
                               <span className="text-text-muted text-[10px]">
-                                {formatDate(alert.timestamp).split(" ")[0]}
+                                {formatDay(alert.timestamp)}
                               </span>
                             </div>
                           </td>
