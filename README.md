@@ -203,31 +203,100 @@ YOLOv8n hits the sweet spot: small enough to fit in a tiny Docker image, fast en
 
 ## Quick Start (Docker Compose)
 
-**Prerequisites:** Docker Desktop (or Docker Engine + Compose v2), ~3 GB free disk.
+**Prerequisites:** Docker Desktop (or Docker Engine + Compose v2), ~3 GB free disk, `openssl` on your PATH.
 
-Everything else — JWT secrets, sample video, Kafka init scripts — is already committed to the repo. There is exactly **one thing you must set** before `docker compose up`: `ANNOUNCED_IP`.
+There are **two mandatory steps** before `docker compose up`: generate the JWT keypair and set `ANNOUNCED_IP`. Everything else is already in the repo.
+
+---
+
+### Step 1 — Clone
 
 ```bash
-# 1. Clone
-git clone <repo> skylark-vms && cd skylark-vms
+git clone https://github.com/JunaidbhaiAk/skylark-vms.git skylark-vms
+cd skylark-vms
+```
 
-# 2. Generate JWT keypair (required — keys are not committed to the repo)
+---
+
+### Step 2 — Generate JWT secrets (required, cannot skip)
+
+The `infra/secrets/` directory has a `.gitignore` that blocks `*.pem` from ever being committed. You must generate the keypair locally. **The repo will not start without these files** — the API will refuse to boot if the key paths are missing.
+
+```bash
+# Mac / Linux / WSL
 mkdir -p infra/secrets
 openssl genrsa -out infra/secrets/jwt_private.pem 2048
 openssl rsa -in infra/secrets/jwt_private.pem -pubout -out infra/secrets/jwt_public.pem
+```
 
-# 3. ⚠️ Set ANNOUNCED_IP — the only other mandatory config step
-#    Find your LAN IP:  Mac/Linux: ip addr | ifconfig   Windows: ipconfig
-#    Edit docker-compose.dev.yml, worker → environment:
-#      ANNOUNCED_IP: "192.168.x.x"   ← your actual LAN IP
-#    See the full ANNOUNCED_IP section below if unsure which IP to use.
+```powershell
+# Windows PowerShell (requires openssl installed — ships with Git for Windows)
+New-Item -ItemType Directory -Force -Path infra\secrets
+openssl genrsa -out infra\secrets\jwt_private.pem 2048
+openssl rsa -in infra\secrets\jwt_private.pem -pubout -out infra\secrets\jwt_public.pem
+```
 
-# 4. Up
+Verify you have both files before continuing:
+
+```
+infra/secrets/
+├── .gitignore        ← blocks *.pem — already committed
+├── jwt_private.pem   ← you just generated this
+└── jwt_public.pem    ← you just generated this
+```
+
+> **Never commit these PEM files.** Regenerate fresh keys for every environment (dev, staging, prod). The `.gitignore` in `infra/secrets/` is your safety net, but don't rely solely on it.
+
+---
+
+### Step 3 — Set ANNOUNCED_IP (required for video to work)
+
+Find your LAN IP, then edit `docker-compose.dev.yml`:
+
+```bash
+# Mac / Linux
+ip addr show | grep 'inet ' | grep -v 127.0.0.1
+
+# Windows
+ipconfig | findstr "IPv4"
+```
+
+Open `docker-compose.dev.yml` and set it under the `worker` service:
+
+```yaml
+worker:
+  environment:
+    ANNOUNCED_IP: "192.168.1.42"   # ← replace with your actual LAN IP
+```
+
+> If you skip this step the video tiles will be black. See the [ANNOUNCED_IP section](#-announced_ip--read-this-before-you-get-a-black-video) for a full explanation of every scenario.
+
+---
+
+### Step 4 — Start everything
+
+```bash
 docker compose -f docker-compose.dev.yml up --build
 ```
 
-> **JWT secrets** (`infra/secrets/jwt_private.pem` + `jwt_public.pem`) are gitignored and must be generated locally (step 2 above).
-> Never commit these files — regenerate fresh keys for every environment.
+First build downloads images and compiles the model export — allow ~5–10 minutes. Subsequent starts are fast (layer cache).
+
+---
+
+### What just started
+
+| Service | Port | Notes |
+|---|---|---|
+| **postgres** | 5432 | Migrations run automatically on API boot |
+| **kafka** | 9092 | KRaft mode, topics auto-created by `kafka-init` |
+| **api** | 3000 | Waits for Kafka healthcheck before starting |
+| **worker** | 3001 + UDP 41000–41019 | WebRTC UDP range |
+| **detector** | — | Pure Kafka consumer/producer, no HTTP |
+| **frontend** | 5173 | |
+| **rtsp-server** | 8554 | mediamtx — fake RTSP stream |
+| **streamer** | — | ffmpeg looping `sample.mp4` into rtsp-server |
+
+Open **http://localhost:5173**, sign up, then follow [Adding Your First Camera](#adding-your-first-camera).
 
 > **Sample video** (`sample.mp4`) is already in the repo root and loops automatically.
 > Replace it with any MP4 containing a person walking if you want more realistic detections.
